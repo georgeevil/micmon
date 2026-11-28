@@ -5,9 +5,9 @@
   "intermitente": false
  },
  "gain": 20,
- "cal_offset_db": null,
- "cal_gain": null,
- "cal_method": null,
+ "cal_offset_db": 105.2,
+ "cal_gain": 20,
+ "cal_method": "manual",
  "cal_ref_db": null,
- "cal_time": null
+ "cal_time": "2026-11-28T12:49:15-06:00"
 }
