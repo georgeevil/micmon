@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>micnode-01 ruido</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66;
+    --grid: #e4e4df; --bar: #2f7d6d; --bar2: #8fb8ae; --peak: #c2410c;
+    --ok: #15803d; --bad: #dc2626; --warn: #b45309; --warnbg: #fef3c7; --limit: #7c3aed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9a9993;
+      --grid: #2e2e2b; --bar: #4fb39c; --bar2: #2c5f54; --peak: #fb923c;
+      --ok: #4ade80; --bad: #f87171; --warn: #fbbf24; --warnbg: #3a2e0e; --limit: #a78bfa;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 10px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); }
+  .status { color: var(--muted); font-size: 13px; }
+  .status.live::before { content: "●"; color: var(--ok); margin-right: 5px; }
+  .status.down::before { content: "●"; color: var(--bad); margin-right: 5px; }
+  .banner { background: var(--warnbg); color: var(--warn); border-radius: 8px; padding: 8px 12px;
+            margin-bottom: 12px; font-size: 13px; }
+  .banner b { color: inherit; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .stat { background: var(--panel); border: 1px solid var(--grid); border-radius: 8px; padding: 8px 12px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 24px; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  .stat .v small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .stat .s { color: var(--muted); font-size: 11px; }
+  .stat.verdict .v { font-size: 18px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .na { color: var(--muted); }
+  .uncal .v span { color: var(--muted); }
+  .stat.over { border-color: var(--bad); box-shadow: inset 3px 0 0 var(--bad); }
+  .stat.over .v span { color: var(--bad); }
+  .stat.amb { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
+  .stat.amb .v span { color: var(--warn); }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--grid); border-radius: 10px; padding: 1px 8px; }
+  .progress { height: 4px; background: var(--grid); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+  .progress i { display: block; height: 100%; background: var(--bar); width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--grid); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px;
+         color: var(--muted); font-size: 13px; }
+  canvas { display: block; width: 100%; }
+  #bars { height: 300px; } #spec { height: 160px; } #hist { height: 220px; }
+  select, input, button { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px;
+         border: 1px solid var(--grid); background: var(--bg); color: var(--ink); }
+  input[type=number] { width: 80px; }
+  button { cursor: pointer; } button.primary { background: var(--bar); color: #fff; border-color: var(--bar); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  .tablewrap { max-height: 300px; overflow: auto; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
+  .msg { font-size: 12px; color: var(--muted); }
+  footer { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  footer p { margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>micnode-01 · Monitor de ruido (indicativo) · D.E. 44486-S</h1>
+    <span id="status" class="status">conectando…</span>
+    <span id="rotag" class="tag" hidden>vista pública · solo lectura</span>
+  </header>
+
+  <div id="calbanner" class="banner" hidden></div>
+
+  <div class="grid">
+    <div class="stat"><div class="k">L<sub>AS</sub> (lento, ahora)</div><div class="v"><span id="las">–</span> <small class="u"></small></div><div class="s">Art. 36: ruido continuo</div></div>
+    <div class="stat"><div class="k">L<sub>AF</sub> (rápido, ahora)</div><div class="v"><span id="laf">–</span> <small class="u"></small></div><div class="s">Art. 36: ruido variable</div></div>
+    <div class="stat"><div class="k">L<sub>Cpeak</sub> (100 ms)</div><div class="v"><span id="lcpeak">–</span> <small class="u"></small></div><div class="s">Art. 33/36: ruido de impacto</div></div>
+    <div class="stat"><div class="k">L<sub>Aeq,15min</sub> intervalo actual</div><div class="v"><span id="ivlaeq">–</span> <small class="u"></small></div>
+      <div class="s" id="ivtime">–</div><div class="progress"><i id="ivprog"></i></div></div>
+    <div class="stat"><div class="k">L<sub>90</sub> intervalo actual</div><div class="v"><span id="ivl90">–</span> <small class="u"></small></div><div class="s">ruido ambiental (Art. 4.20)</div></div>
+    <div class="stat"><div class="k">L<sub>AFmax</sub> intervalo actual</div><div class="v"><span id="ivmax">–</span> <small class="u"></small></div><div class="s" id="ivl10">–</div></div>
+    <div class="stat"><div class="k">L<sub>Aeq</sub> período <span id="pname"></span></div><div class="v"><span id="plaeq">–</span> <small class="u"></small></div><div class="s" id="ptime">Art. 21</div></div>
+    <div class="stat verdict"><div class="k">Límite Tabla 1 · <span id="zonename"></span></div><div class="v"><span id="limit">–</span> <small>dB(A)</small></div><div class="s" id="verdict">–</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <h2 style="margin:0">Nivel por banda de frecuencia</h2>
+      <label>Resolución <select id="res"><option value="third">1/3 de octava</option><option value="oct">octava</option></select></label>
+      <label>Métrica <select id="metric">
+        <option value="live_a">LA ahora (≈340 ms)</option>
+        <option value="live_z">LZ ahora (sin ponderar)</option>
+        <option value="iv_laeq" selected>LAeq intervalo 15 min</option>
+        <option value="iv_lzeq">LZeq intervalo 15 min</option>
+        <option value="iv_l90">LA90 intervalo 15 min</option>
+      </select></label>
+      <span class="msg">Barra = métrica · marca = L<sub>A</sub> ahora. <span id="barnote"></span></span>
+    </div>
+    <canvas id="bars"></canvas>
+  </div>
+
+  <div class="panel">
+    <h2>Espectrograma L<sub>A</sub> por 1/3 de octava (últimos ~60 s) · <span id="specscale"></span> <span id="speclim"></span></h2>
+    <canvas id="spec"></canvas>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h2>Medición según Art. 34 (1 min estabilización + 15 min continuos)</h2>
+      <div class="row">
+        <button id="mstart" class="primary">Iniciar medición</button>
+        <button id="mcancel">Cancelar</button>
+        <span id="mstate" class="msg">sin medición</span>
+      </div>
+      <div class="progress"><i id="mprog"></i></div>
+      <div id="mresult" class="msg" style="margin-top:8px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Configuración</h2>
+      <div class="row">
+        <label>Zona receptora <select id="zone">
+          <option value="residencial">Residencial</option><option value="comercial">Comercial</option>
+          <option value="industrial">Industrial / Agrícola-pecuaria</option>
+          <option value="tranquilidad">Zona de tranquilidad</option><option value="mixta">Zona mixta</option>
+        </select></label>
+      </div>
+      <div class="row">
+        Ajustes Art. 16:
+        <label><input type="checkbox" id="pen_impacto"> ruido de impacto +5</label>
+        <label><input type="checkbox" id="pen_intermitente"> ruido intermitente +3</label>
+      </div>
+      <div class="row">
+        <label>Ganancia mic <input type="number" id="gain" min="0" max="30" step="1"></label>
+        <button id="setgain">Aplicar</button>
+        <span class="msg">cambiarla invalida la calibración</span>
+      </div>
+      <div class="row">
+        Calibración:
+        <select id="calmethod">
+          <option value="calibrador">Calibrador acústico (1 kHz)</option>
+          <option value="referencia">Sonómetro de referencia (LAeq)</option>
+          <option value="telefono">App de teléfono (aprox. ±5 dB)</option>
+        </select>
+        <label>nivel ref <input type="number" id="calref" value="94.0" step="0.1"> dB</label>
+        <label>durante <input type="number" id="calsecs" value="10" min="3" max="60"> s</label>
+        <button id="calgo">Calibrar</button>
+      </div>
+      <div class="row">
+        <label>Offset manual <input type="number" id="caloff" step="0.1"> dB</label>
+        <button id="calset">Guardar</button>
+        <button id="calclear">Borrar calibración</button>
+      </div>
+      <div id="calmsg" class="msg"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Historial de intervalos de 15 min (L<sub>Aeq</sub>, L<sub>90</sub> y límite)</h2>
+    <canvas id="hist"></canvas>
+    <div class="tablewrap" style="margin-top:8px">
+      <table><thead><tr><th>Inicio (CR)</th><th>Tipo</th><th>Período</th><th>Zona</th><th>LAeq</th><th>L90</th><th>L10</th><th>LAFmax</th><th>LCpeak</th><th>Evaluado</th><th>Límite</th><th>Resultado</th></tr></thead>
+      <tbody id="htable"></tbody></table>
+    </div>
+  </div>
+
+  <footer>
+    <p id="miccal"></p>
+    <p><b>Uso indicativo únicamente.</b> Este equipo (micrófono USB Superlux ECM999U + Orange Pi) no es un sonómetro
+      clase 1 o 2 según IEC 61672-1 ni cuenta con calibración acreditada INTE/ISO/IEC 17025 (Arts. 12, 14, 32.2);
+      solo las mediciones de funcionarios del Ministerio de Salud tienen validez legal (Art. 20). Los filtros de banda
+      se calculan por FFT y no están verificados contra IEC 61260 (Art. 14 d).</p>
+    <p>Referencia: Decreto Ejecutivo N.º 44486-S, “Reglamento para el control del ruido ambiental”. Límites Tabla 1 en L<sub>eq</sub> dB(A)
+      por zona receptora (Art. 5); período diurno 06:00–19:59 y nocturno 20:00–05:59, hora de Costa Rica (Art. 4.28–29);
+      descriptor L<sub>Aeq</sub> integrado (Art. 21); intervalo de 15 min continuos y estabilización de 1 min (Art. 34 b, d);
+      L<sub>90</sub> como ruido ambiental (Art. 4.20, 33). Ajustes Art. 16: si el ruido ambiental supera el límite,
+      el límite pasa a ser ruido ambiental + 3 dB(A) (se usa el L<sub>90</sub> del intervalo); impacto +5 y intermitente +3
+      se aplican solo si se marcan arriba, porque clasificar el tipo de ruido requiere criterio (Art. 34 e).
+      Fuentes de menos de 5 min no están sujetas a medición (Art. 34 e). En 2025 el Ministerio sometió a consulta una propuesta
+      de modificación del decreto; verifique la versión vigente.</p>
+  </footer>
+</main>
+
+<script>
+(async () => {
+  const meta = await fetch("/api/meta").then(r => r.json());
+  const TH = meta.thirds, OCT = meta.octaves, NB = TH.length;
+  const $ = id => document.getElementById(id);
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const ZONES = { residencial: "Residencial", comercial: "Comercial", industrial: "Industrial / Agrícola-pecuaria",
+                  tranquilidad: "Tranquilidad", mixta: "Mixta" };
+
+  let S = null;          // latest summary from server
+  let live = null;       // latest live frame
+  let hist = { intervals: [], measurements: [] }, histRev = -1;
+  const specCols = Math.round(60 * (meta.stream_fps || 10));  // ~60 s of columns
+
+  // ---------- units: dBFS until calibrated, then dB SPL
+  const cal = () => S && S.calibrated ? S.config.cal_offset_db : null;
+  const conv = v => v == null ? null : (cal() != null ? v + cal() : v);
+  const unit = (w = "A") => cal() != null ? `dB(${w})` : "dBFS";
+  const f1 = v => v == null ? "–" : v.toFixed(1);
+  const lab = f => f >= 1000 ? (f / 1000) + "k" : String(f);
+  const sumDb = arr => 10 * Math.log10(arr.reduce((s, v) => s + Math.pow(10, v / 10), 0));
+  const toOct = arr => OCT.map((_, i) => sumDb(arr.slice(i * 3, i * 3 + 3)));
+
+  function judge(laeq, l90, limit, penalties, off) {
+    // All in dB SPL; null offset -> can't judge
+    if (off == null || laeq == null) return { txt: "sin calibrar", cls: "na" };
+    const pen = (penalties.impacto ? meta.penalty_db.impacto : 0) + (penalties.intermitente ? meta.penalty_db.intermitente : 0);
+    const evalv = laeq + off + pen;
+    const amb = l90 != null ? l90 + off : null;
+    const lim = amb != null && amb > limit ? amb + 3 : limit;
+    const pass = evalv <= lim;
+    return { txt: pass ? "cumple" : "excede", cls: pass ? "ok" : "bad", evalv, lim,
+             note: lim !== limit ? `límite ajustado L90+3 (Art. 16 a)` : "" };
+  }
+
+  // Period right now in Costa Rica time (Art. 4.28-29), whatever the viewer's timezone.
+  const crHour = () => +new Intl.DateTimeFormat("en-US", { timeZone: "America/Costa_Rica", hour: "numeric", hourCycle: "h23" }).format(new Date());
+  const periodNow = () => { const h = crHour(); return h >= 6 && h < 20 ? "diurno" : "nocturno"; };
+  // Table 1 limit for the current zone/period in dB(A), with Art. 16 adjustments.
+  // null until calibrated: a dB(A) limit can't be placed on a dBFS scale.
+  function limitNow() {
+    if (!S || cal() == null) return null;
+    const c = S.config, per = periodNow(), base = meta.limits[c.zone][per === "diurno" ? 0 : 1];
+    const pen = (c.penalties.impacto ? meta.penalty_db.impacto : 0) + (c.penalties.intermitente ? meta.penalty_db.intermitente : 0);
+    const l90 = S.interval ? conv(S.interval.l90) : null;
+    const eff = l90 != null && l90 > base ? l90 + 3 : base;   // Art. 16 a
+    return { base, eff, pen, per, zone: c.zone, adjusted: eff !== base };
+  }
+  // A measured A-weighted level (dB SPL) is over the law when level + penalties > limit.
+  const over = (v, L) => L != null && v != null && v + L.pen > L.eff;
+  function flag(id, cls) {
+    const st = $(id).closest(".stat");
+    st.classList.toggle("over", cls === "over"); st.classList.toggle("amb", cls === "amb");
+    st.title = cls === "over" ? "por encima del límite de la Tabla 1" : cls === "amb" ? "ruido ambiental (L90) por encima del límite: aplica Art. 16 a" : "";
+  }
+
+  function sizeCanvas(c) {
+    const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+    const w = Math.round(r.width * d), h = Math.round(r.height * d);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return d;
+  }
+  // Axis follows the data: top = next 10 dB step above the loudest value,
+  // with hysteresis so it only moves on a real change. Works for dBFS and dB SPL.
+  function autoTop(prev, vals) {
+    const fin = vals.filter(Number.isFinite);
+    if (!fin.length) return prev;
+    const target = Math.ceil((Math.max(...fin) + 5) / 10) * 10;
+    return prev == null || target > prev || target < prev - 20 ? target : prev;
+  }
+  let barTop = null, specTop = null, calNoteAt = 0;
+  const calNote = t => { $("calmsg").textContent = t; calNoteAt = Date.now(); };
+
+  // ---------- band chart
+  const bars = $("bars"), bctx = bars.getContext("2d");
+  function bandData() {
+    const m = $("metric").value, iv = S && S.interval;
+    let v = null, total = null;
+    if (m === "live_a" && live) { v = live.bands_a; total = live.laf; }
+    if (m === "live_z" && live) { v = live.bands_z; total = sumDb(live.bands_z); }
+    if (m === "iv_laeq" && iv) { v = iv.bands_laeq; total = iv.laeq; }
+    if (m === "iv_lzeq" && iv) { v = iv.bands_lzeq; total = iv.lzeq; }
+    if (m === "iv_l90" && iv) { v = iv.bands_l90; total = iv.l90; }
+    let mark = live ? live.bands_a : null;
+    let labels = TH;
+    if ($("res").value === "oct") {
+      labels = OCT; if (v) v = toOct(v); if (mark) mark = toOct(mark);
+    }
+    return { v, mark, labels, total, l90: m === "iv_l90", w: m.includes("_z") || m.includes("lzeq") ? "Z" : "A" };
+  }
+  function drawBars() {
+    const d = sizeCanvas(bars), W = bars.width, H = bars.height;
+    const { v, mark, labels, total, l90, w } = bandData();
+    const L = w === "A" ? limitNow() : null;
+    barTop = autoTop(barTop, [...(v || []), ...(mark || []), total].map(conv).concat(L ? [L.eff] : []));
+    // L90 bars are ambient levels: compare with the plain Table 1 value; others with level+penalties vs adjusted limit
+    const isOver = val => L != null && val != null && (l90 ? val > L.base : over(val, L));
+    const hi = barTop ?? 0, lo = hi - 90;
+    const padL = 44 * d, padB = 34 * d, padT = 14 * d, pw = W - padL - 6 * d, ph = H - padB - padT;
+    const y = val => padT + ph * (1 - (Math.max(lo, Math.min(hi, val)) - lo) / (hi - lo));
+    bctx.clearRect(0, 0, W, H);
+    bctx.font = `${11 * d}px system-ui`; bctx.lineWidth = 1;
+    bctx.strokeStyle = css("--grid"); bctx.fillStyle = css("--muted");
+    bctx.textAlign = "right"; bctx.textBaseline = "middle";
+    for (let t = lo; t <= hi; t += 10) {
+      const yy = Math.round(y(t)) + .5;
+      bctx.beginPath(); bctx.moveTo(padL, yy); bctx.lineTo(W, yy); bctx.stroke();
+      bctx.fillText(t, padL - 6 * d, yy);
+    }
+    bctx.save(); bctx.translate(11 * d, padT + ph / 2); bctx.rotate(-Math.PI / 2);
+    bctx.textAlign = "center"; bctx.fillText(unit(w), 0, 0); bctx.restore();
+    const n = labels.length, slots = n + 1.6, bw = pw / slots, gap = Math.max(1, bw * .2);
+    bctx.textAlign = "center"; bctx.textBaseline = "top";
+    if (total != null) {   // broadband level: what Table 1 actually limits
+      const x = padL + (n + .6) * bw + gap / 2, ww = bw - gap, val = conv(total), yt = y(val);
+      bctx.fillStyle = isOver(val) ? css("--bad") : css("--ink"); bctx.globalAlpha = .85;
+      bctx.fillRect(x, yt, ww, padT + ph - yt); bctx.globalAlpha = 1;
+      bctx.fillStyle = css("--muted"); bctx.textBaseline = "bottom";
+      bctx.fillText(val.toFixed(0), x + ww / 2, yt - 2 * d); bctx.textBaseline = "top";
+      bctx.fillText(w === "A" ? "Total A" : "Total Z", x + ww / 2, H - padB + 6 * d);
+    }
+    for (let i = 0; i < n; i++) {
+      const x = padL + i * bw + gap / 2, ww = bw - gap;
+      if (v) {
+        const val = conv(v[i]), yt = y(val);
+        bctx.fillStyle = isOver(val) ? css("--bad") : css("--bar"); bctx.fillRect(x, yt, ww, padT + ph - yt);
+        if (bw > 30 * d) { bctx.fillStyle = css("--muted"); bctx.textBaseline = "bottom";
+          bctx.fillText(val.toFixed(0), x + ww / 2, yt - 2 * d); bctx.textBaseline = "top"; }
+      }
+      if (mark) { bctx.fillStyle = css("--peak"); bctx.fillRect(x, y(conv(mark[i])) - d, ww, 2 * d); }
+      const nearTotal = total != null && (n + .6 - i) * bw < 34 * d;
+      if ((bw > 24 * d || i % 3 === 1) && !nearTotal) { bctx.fillStyle = css("--muted"); bctx.fillText(lab(labels[i]), x + ww / 2, H - padB + 6 * d); }
+    }
+    bctx.fillStyle = css("--muted"); bctx.fillText("Hz", W / 2, H - 14 * d);
+    // Table 1 limit for this zone and the current CR period; dashed = Art. 16 a adjusted limit
+    bctx.textAlign = "left"; bctx.textBaseline = "bottom";
+    if (L) {
+      const line = (val, dash) => { const yy = Math.round(y(val)) + .5;
+        bctx.strokeStyle = css("--limit"); bctx.lineWidth = 2 * d; bctx.setLineDash(dash);
+        bctx.beginPath(); bctx.moveTo(padL, yy); bctx.lineTo(W, yy); bctx.stroke(); bctx.setLineDash([]); return yy; };
+      const yy = line(L.base, []);
+      if (L.adjusted) line(L.eff, [6 * d, 4 * d]);
+      let txt = `Límite ${L.per} ${L.base} dB(A) · ${ZONES[L.zone]} (Tabla 1)`;
+      if (L.adjusted) txt += ` · ajustado ${L.eff.toFixed(1)} (L90+3)`;
+      bctx.font = `600 ${11 * d}px system-ui`;
+      if (bctx.measureText(txt).width > pw - 70 * d) txt = `Límite ${L.per} ${L.base} dB(A)` + (L.adjusted ? ` · ajust. ${L.eff.toFixed(0)}` : "");
+      const tw = bctx.measureText(txt).width, ty = Math.min(y(L.eff), yy) - 4 * d;
+      bctx.fillStyle = css("--panel"); bctx.globalAlpha = .85;
+      bctx.fillRect(padL + 3 * d, ty - 14 * d, tw + 6 * d, 15 * d); bctx.globalAlpha = 1;
+      bctx.fillStyle = css("--limit"); bctx.fillText(txt, padL + 6 * d, ty);
+      bctx.font = `${11 * d}px system-ui`;
+    }
+    $("barnote").textContent = L
+      ? `Línea = límite de la Tabla 1 para la hora actual${L.adjusted ? " (discontinua: ajustado por ruido ambiental, Art. 16 a)" : ""}${L.pen ? `; niveles evaluados +${L.pen} dB (Art. 16)` : ""}. El límite aplica al nivel total; una banda en rojo lo supera por sí sola.`
+      : cal() == null ? "El límite legal (dB(A)) se muestra cuando el equipo está calibrado."
+                      : "El límite legal está en dB(A): elija una métrica ponderada A.";
+  }
+
+  // ---------- spectrogram
+  const spec = $("spec"), sctx = spec.getContext("2d");
+  const off = document.createElement("canvas"); off.width = specCols; off.height = NB;
+  const octx = off.getContext("2d");
+  function heat(t) {
+    t = Math.max(0, Math.min(1, t));
+    const st = [[10,12,20],[30,60,110],[40,150,140],[230,200,60],[255,250,235]];
+    const p = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(p)), f = p - i;
+    return st[i].map((a, k) => Math.round(a + (st[i + 1][k] - a) * f));
+  }
+  function pushSpec(b) {
+    specTop = autoTop(specTop, b.map(conv));
+    const hi = specTop, lo = hi - 70;
+    $("specscale").textContent = `escala ${lo} a ${hi} ${unit()}`;
+    octx.drawImage(off, -1, 0);
+    const img = octx.createImageData(1, NB);
+    const L = limitNow();
+    $("speclim").textContent = L ? `· rojo = banda por encima del límite (${L.eff.toFixed(0)} dB(A))` : "";
+    for (let i = 0; i < NB; i++) {
+      const [r, g, bl] = over(conv(b[i]), L) ? [235, 45, 45] : heat((conv(b[i]) - lo) / (hi - lo)), o = (NB - 1 - i) * 4;
+      img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = bl; img.data[o + 3] = 255;
+    }
+    octx.putImageData(img, specCols - 1, 0);
+  }
+  function drawSpec() {
+    sizeCanvas(spec); sctx.imageSmoothingEnabled = false;
+    sctx.drawImage(off, 0, 0, spec.width, spec.height);
+  }
+
+  // ---------- history chart + table
+  const hc = $("hist"), hctx = hc.getContext("2d");
+  function drawHist() {
+    const d = sizeCanvas(hc), W = hc.width, H = hc.height;
+    hctx.clearRect(0, 0, W, H);
+    const now = Date.now(), t0 = now - 24 * 3600e3;
+    const rows = hist.intervals.filter(r => Date.parse(r.start) >= t0);
+    const padL = 44 * d, padB = 22 * d, padT = 10 * d, pw = W - padL - 6 * d, ph = H - padB - padT;
+    const calOn = cal() != null;
+    // calibrated view: only rows that were calibrated when logged; otherwise raw dBFS
+    const val = (r, k) => r.cal_offset_db != null && calOn ? r[k] + r.cal_offset_db : (calOn ? null : r[k]);
+    const hv = rows.flatMap(r => ["laeq", "l90"].map(k => val(r, k))).concat(calOn ? rows.map(r => r.limit) : [])
+      .filter(Number.isFinite);
+    const hi = hv.length ? Math.ceil((Math.max(...hv) + 5) / 10) * 10 : (calOn ? 100 : -20);
+    const lo = hv.length ? Math.min(Math.floor((Math.min(...hv) - 5) / 10) * 10, hi - 40) : hi - 80;
+    const x = t => padL + pw * (t - t0) / (now - t0);
+    const y = v => padT + ph * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+    hctx.font = `${11 * d}px system-ui`; hctx.lineWidth = 1; hctx.strokeStyle = css("--grid");
+    hctx.fillStyle = css("--muted"); hctx.textAlign = "right"; hctx.textBaseline = "middle";
+    for (let v = lo; v <= hi; v += 10) { const yy = Math.round(y(v)) + .5;
+      hctx.beginPath(); hctx.moveTo(padL, yy); hctx.lineTo(W, yy); hctx.stroke(); hctx.fillText(v, padL - 6 * d, yy); }
+    hctx.textAlign = "center"; hctx.textBaseline = "top";
+    const step = (pw / d < 520 ? 6 : 3) * 3600e3;
+    for (let h = Math.ceil(t0 / step) * step; h < now; h += step) {
+      const dt = new Date(h), hh = dt.toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour: "2-digit", minute: "2-digit" });
+      hctx.fillText(hh, x(h), H - padB + 5 * d);
+    }
+    if (!rows.length) { hctx.fillText("sin intervalos completos todavía", W / 2, H / 2); return; }
+    const series = [["l90", css("--bar2")], ["laeq", css("--bar")]];
+    for (const [k, col] of series) {
+      hctx.strokeStyle = col; hctx.lineWidth = 2 * d; hctx.beginPath(); let started = false;
+      for (const r of rows) { const v = val(r, k); if (v == null) { started = false; continue; }
+        const xx = x(Date.parse(r.start) + 450e3), yy = y(v);
+        started ? hctx.lineTo(xx, yy) : hctx.moveTo(xx, yy); started = true; }
+      hctx.stroke();
+    }
+    if (calOn) for (const r of rows) {   // verdict per interval (same rule as the table)
+      const v = val(r, "laeq"); if (v == null) continue;
+      const j = judge(r.laeq, r.l90, r.limit, r.penalties || {}, r.cal_offset_db);
+      hctx.fillStyle = j.cls === "bad" ? css("--bad") : css("--ok");
+      hctx.beginPath(); hctx.arc(x(Date.parse(r.start) + 450e3), y(v), (j.cls === "bad" ? 3.5 : 2.5) * d, 0, 2 * Math.PI); hctx.fill();
+    }
+    if (calOn) { // limit step line per period
+      hctx.strokeStyle = css("--limit"); hctx.setLineDash([5 * d, 4 * d]); hctx.lineWidth = 1.5 * d; hctx.beginPath();
+      rows.forEach((r, i) => { const xa = x(Date.parse(r.start)), xb = x(Date.parse(r.start) + 900e3), yy = y(r.limit);
+        i ? hctx.lineTo(xa, yy) : hctx.moveTo(xa, yy); hctx.lineTo(xb, yy); });
+      hctx.stroke(); hctx.setLineDash([]);
+    }
+    hctx.textAlign = "left"; hctx.textBaseline = "top"; let lx = padL + 8 * d;
+    for (const [name, col] of [["LAeq,15min", css("--bar")], ["L90", css("--bar2")], ...(calOn ? [["límite", css("--limit")]] : [])]) {
+      hctx.fillStyle = col; hctx.fillRect(lx, padT + 4 * d, 12 * d, 3 * d);
+      hctx.fillStyle = css("--muted"); hctx.fillText(name, lx + 16 * d, padT); lx += hctx.measureText(name).width + 34 * d;
+    }
+  }
+  function fillTable() {
+    const all = [...hist.intervals, ...hist.measurements].sort((a, b) => Date.parse(b.start) - Date.parse(a.start)).slice(0, 200);
+    $("htable").innerHTML = all.map(r => {
+      const o = r.cal_offset_db, u = v => o == null ? `${f1(v)}<span class=na> FS</span>` : f1(v + o);
+      const j = judge(r.laeq, r.l90, r.limit, r.penalties || {}, o);
+      const t = new Date(r.start).toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "short", timeStyle: "short" });
+      const kind = r.kind === "medicion_art34" ? "Art. 34" : (r.coverage < .98 ? `parcial ${(r.coverage * 100).toFixed(0)}%` : "15 min");
+      return `<tr><td>${t}</td><td>${kind}</td><td>${r.period}</td><td>${r.zone}</td><td>${u(r.laeq)}</td><td>${u(r.l90)}</td>
+        <td>${u(r.l10)}</td><td>${u(r.lafmax)}</td><td>${u(r.lcpeak)}</td><td>${j.evalv != null ? f1(j.evalv) : "–"}</td>
+        <td>${j.lim != null ? f1(j.lim) : r.limit}</td><td class="${j.cls}">${j.txt}</td></tr>`;
+    }).join("") || `<tr><td colspan=12 class=na>sin datos todavía</td></tr>`;
+  }
+  async function loadHistory() { hist = await fetch("/api/history").then(r => r.json()); fillTable(); drawHist(); }
+
+  // ---------- summary cards
+  function renderSummary() {
+    if (!S) return;
+    const c = S.config, calOn = S.calibrated;
+    document.querySelectorAll(".u").forEach(e => e.textContent = unit(e.closest(".stat").querySelector("#lcpeak") ? "C" : "A"));
+    document.querySelectorAll(".grid .stat").forEach(e => e.classList.toggle("uncal", !calOn));
+    // banner
+    const b = $("calbanner");
+    if (!calOn) {
+      b.hidden = false;
+      b.innerHTML = c.cal_offset_db != null && c.cal_gain !== S.gain_now
+        ? `<b>Calibración inválida:</b> la ganancia actual (${S.gain_now}) difiere de la usada al calibrar (${c.cal_gain}). Valores en dBFS.`
+        : meta.readonly
+        ? `<b>Sin calibrar:</b> los valores son relativos (dBFS), no dB(A); el límite legal y las alertas en rojo aparecerán cuando el equipo esté calibrado.`
+        : `<b>Sin calibrar:</b> los valores están en dBFS (relativos a escala completa), no en dB SPL, y no se comparan con los límites. Calibre con un calibrador acústico de 94 dB / 1 kHz o contra un sonómetro de referencia (Art. 32.3).`;
+    } else if (c.cal_method === "telefono") {
+      b.hidden = false;
+      b.innerHTML = `<b>Calibración provisional</b> con una app de teléfono (±5 dB aprox.): los niveles en dB(A), la línea de límite y las alertas en rojo son solo orientativos hasta calibrar con un calibrador acústico.`;
+    } else b.hidden = true;
+    const mc = S.mic_cal;
+    $("miccal").textContent = mc
+      ? `Respuesta en frecuencia del micrófono corregida con su archivo de calibración individual (${mc.points} puntos, ${mc.range_hz[0]}–${mc.range_hz[1]} Hz, corrección máx. ${mc.max_correction_db} dB, normalizada a 1 kHz). Esto no reemplaza la calibración de nivel.`
+      : "Sin archivo de respuesta en frecuencia del micrófono: se asume respuesta plana.";
+    const iv = S.interval;
+    $("ivlaeq").textContent = f1(conv(iv && iv.laeq));
+    $("ivl90").textContent = f1(conv(iv && iv.l90));
+    $("ivmax").textContent = f1(conv(iv && iv.lafmax));
+    $("ivl10").textContent = iv ? `L10 ${f1(conv(iv.l10))} · LAFmin ${f1(conv(iv.lafmin))}` : "–";
+    if (iv) {
+      const st = new Date(iv.start), en = new Date(S.interval_end), fmt = d => d.toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour: "2-digit", minute: "2-digit" });
+      $("ivtime").textContent = `${fmt(st)}–${fmt(en)} · ${Math.floor(iv.seconds / 60)}:${String(Math.floor(iv.seconds % 60)).padStart(2, "0")} / 15:00`;
+      $("ivprog").style.width = (100 * iv.seconds / meta.interval_s) + "%";
+    }
+    const p = S.period;
+    $("pname").textContent = p ? p.name : "";
+    $("plaeq").textContent = f1(conv(p && p.laeq));
+    $("ptime").textContent = p ? `Art. 21 · ${(p.seconds / 3600).toFixed(1)} h integradas` : "Art. 21";
+    const per = periodNow(), lim = meta.limits[c.zone][per === "diurno" ? 0 : 1];
+    const L = limitNow();
+    flag("ivlaeq", over(conv(iv && iv.laeq), L) ? "over" : "");
+    flag("ivmax", over(conv(iv && iv.lafmax), L) ? "over" : "");
+    flag("ivl90", L && iv && conv(iv.l90) > L.base ? "amb" : "");
+    // period LAeq vs its own period's limit, adjusted by that period's ambient L90 (Art. 16 a)
+    if (L && p) {
+      // the period L90 needs at least one 15-min measurement unit (Art. 34 b) before it counts
+      const ready = p.l90_seconds >= meta.interval_s;
+      const pbase = meta.limits[c.zone][p.name === "diurno" ? 0 : 1], pl90 = ready ? conv(p.l90) : null;
+      const peff = pl90 != null && pl90 > pbase ? pl90 + 3 : pbase;
+      flag("plaeq", conv(p.laeq) + L.pen > peff ? "over" : "");
+      $("ptime").textContent = `Art. 21 · ${(p.seconds / 3600).toFixed(1)} h · ` +
+        (ready ? `L90 ${f1(pl90)} · límite ${f1(peff)}${peff !== pbase ? " (L90+3, Art. 16 a)" : ""}`
+               : `L90 acumulando (${Math.floor(p.l90_seconds / 60)}/15 min) · límite ${pbase}`);
+    } else flag("plaeq", "");
+    $("zonename").textContent = `${ZONES[c.zone]}, ${per}`;
+    $("limit").textContent = lim;
+    const j = judge(iv && iv.laeq, iv && iv.l90, lim, c.penalties, calOn ? c.cal_offset_db : null);
+    $("verdict").innerHTML = j.evalv != null
+      ? `<span class="${j.cls}"><b>${j.txt}</b></span> · evaluado ${f1(j.evalv)} vs ${f1(j.lim)} ${j.note ? "· " + j.note : ""} (intervalo en curso)`
+      : `<span class="na">${j.txt}</span>`;
+    // settings (don't clobber while user edits)
+    if (document.activeElement !== $("zone")) $("zone").value = c.zone;
+    $("pen_impacto").checked = !!c.penalties.impacto; $("pen_intermitente").checked = !!c.penalties.intermitente;
+    if (document.activeElement !== $("gain")) $("gain").value = c.gain;
+    if (document.activeElement !== $("caloff") && c.cal_offset_db != null) $("caloff").value = c.cal_offset_db;
+    if (Date.now() - calNoteAt > 10000) $("calmsg").textContent = c.cal_offset_db != null
+      ? `Offset ${c.cal_offset_db} dB (dB SPL = dBFS + offset) · método ${c.cal_method}${c.cal_ref_db ? " @ " + c.cal_ref_db + " dB" : ""} · ganancia ${c.cal_gain} · ${c.cal_time || ""}`
+      : "Sin calibración guardada.";
+    // measurement
+    const m = S.measurement;
+    $("mstart").disabled = m && (m.state === "estabilizacion" || m.state === "medicion");
+    if (!m) { $("mstate").textContent = "sin medición"; $("mprog").style.width = "0"; $("mresult").innerHTML = ""; }
+    else {
+      const tot = m.stabilize_s + m.duration_s;
+      $("mprog").style.width = Math.min(100, 100 * m.elapsed / tot) + "%";
+      $("mstate").textContent = { estabilizacion: `estabilizando… ${m.elapsed}/${m.stabilize_s} s`,
+        medicion: `midiendo… ${Math.floor((m.elapsed - m.stabilize_s) / 60)}:${String((m.elapsed - m.stabilize_s) % 60).padStart(2, "0")} / 15:00`,
+        completa: "medición completa" }[m.state];
+      const r = m.result || m.live;
+      if (r) {
+        const o = m.result ? m.result.cal_offset_db : (calOn ? c.cal_offset_db : null);
+        const u = v => o == null ? `${f1(v)} dBFS` : `${f1(v + o)} dB`;
+        const jj = judge(r.laeq, r.l90, m.result ? m.result.limit : lim, m.result ? m.result.penalties : c.penalties, o);
+        $("mresult").innerHTML = `LAeq ${u(r.laeq)} · L90 ${u(r.l90)} · L10 ${u(r.l10)} · LAFmax ${u(r.lafmax)} · LASmax ${u(r.lasmax)} · LCpeak ${u(r.lcpeak)}<br>` +
+          (jj.evalv != null ? `Evaluado ${f1(jj.evalv)} dB(A) vs límite ${f1(jj.lim)} → <b class="${jj.cls}">${jj.txt}</b> ${jj.note}` : `<span class=na>${jj.txt}</span>`) +
+          (m.result ? "" : " (parcial)");
+      } else $("mresult").innerHTML = "";
+    }
+    if (S.history_rev !== histRev) { histRev = S.history_rev; loadHistory(); }
+  }
+
+  // ---------- controls
+  const post = (p, body) => fetch(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+    .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; });
+  const setCfg = body => post("/api/config", body).then(c => { if (S) { S.config = c; renderSummary(); } }).catch(e => calNote("Error: " + e.message));
+  $("zone").onchange = e => setCfg({ zone: e.target.value });
+  $("pen_impacto").onchange = e => setCfg({ penalties: { impacto: e.target.checked } });
+  $("pen_intermitente").onchange = e => setCfg({ penalties: { intermitente: e.target.checked } });
+  $("setgain").onclick = () => setCfg({ gain: +$("gain").value });
+  $("calset").onclick = () => {
+    const raw = $("caloff").value.trim(), v = Number(raw);
+    if (raw === "" || !Number.isFinite(v)) { calNote("Escriba un offset en dB (típicamente 80–130)."); return; }
+    setCfg({ cal_offset_db: v });
+  };
+  $("calclear").onclick = () => confirm("¿Borrar la calibración?") && setCfg({ cal_offset_db: null });
+  $("calmethod").onchange = e => {
+    if (e.target.value === "calibrador") $("calref").value = "94.0";
+    if (e.target.value !== "calibrador" && +$("calsecs").value < 30) $("calsecs").value = 30;
+  };
+  $("calgo").onclick = async () => {
+    const secs = +$("calsecs").value, btn = $("calgo");
+    btn.disabled = true; calNote(`Capturando ${secs} s… mantenga el calibrador (o la fuente de ruido) encendido y quieto.`);
+    try {
+      const r = await post("/api/calibrate", { ref_db: +$("calref").value, method: $("calmethod").value, seconds: secs });
+      calNote(`Medido ${r.measured_dbfs} dBFS (pico ${r.peak_dbfs} dBFS) → offset ${r.offset} dB`);
+    } catch (e) { calNote("Error: " + e.message); }
+    btn.disabled = false;
+  };
+  if (meta.readonly) {
+    $("rotag").hidden = false;
+    $("zone").closest(".panel").hidden = true;
+    $("mstart").hidden = $("mcancel").hidden = true;
+    document.querySelector(".two").style.gridTemplateColumns = "1fr";
+  }
+  $("mstart").onclick = () => post("/api/measurement/start");
+  $("mcancel").onclick = () => post("/api/measurement/cancel");
+  $("res").onchange = $("metric").onchange = drawBars;
+
+  // ---------- stream
+  const es = new EventSource("/stream"), st = $("status");
+  es.onerror = () => { st.textContent = "desconectado — reintentando"; st.className = "status down"; };
+  es.onmessage = ev => {
+    const f = JSON.parse(ev.data);
+    if (f.error) { st.textContent = "error de captura: " + f.error; st.className = "status down"; return; }
+    if (f.summary) { S = f.summary; renderSummary(); }
+    if (f.bands_a) {
+      live = f; st.textContent = "en vivo"; st.className = "status live";
+      $("las").textContent = f1(conv(f.las)); $("laf").textContent = f1(conv(f.laf)); $("lcpeak").textContent = f1(conv(f.lcpeak));
+      const L = limitNow();
+      flag("las", over(conv(f.las), L) ? "over" : ""); flag("laf", over(conv(f.laf), L) ? "over" : "");
+      pushSpec(f.bands_a);
+    }
+  };
+  addEventListener("resize", drawHist);
+  setInterval(drawHist, 10000);
+  (function frame() { drawBars(); drawSpec(); requestAnimationFrame(frame); })();
+  loadHistory();
+})();
+</script>
+</body>
+</html>

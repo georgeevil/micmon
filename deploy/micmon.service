@@ -1,0 +1,13 @@
+[Unit]
+Description=micmon noise monitor
+After=sound.target network-online.target
+
+[Service]
+User=orangepi
+WorkingDirectory=/home/orangepi/micmon
+ExecStart=/usr/bin/python3 micmon.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

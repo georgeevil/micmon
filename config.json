@@ -1,0 +1,13 @@
+{
+ "zone": "residencial",
+ "penalties": {
+  "impacto": false,
+  "intermitente": false
+ },
+ "gain": 20,
+ "cal_offset_db": null,
+ "cal_gain": null,
+ "cal_method": null,
+ "cal_ref_db": null,
+ "cal_time": null
+}

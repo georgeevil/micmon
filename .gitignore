@@ -1,0 +1,9 @@
+# runtime data (backed up separately to homeserver)
+intervals.jsonl
+measurements.jsonl
+period.json
+*.log
+__pycache__/
+# Superlux ECM999U frequency-response curve: not redistributed, see README
+mic-cal.txt
+ECM999U-0_.TXT
